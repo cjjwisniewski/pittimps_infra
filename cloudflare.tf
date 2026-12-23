@@ -30,13 +30,6 @@ resource "cloudflare_zone_settings_override" "pittimps_settings" {
     rocket_loader            = "off"
     security_level           = "medium"
     ssl                      = "full"
-
-    security_header {
-      enabled            = true
-      max_age            = 31536000
-      include_subdomains = true
-      nosniff            = true
-    }
   }
 }
 
@@ -58,12 +51,17 @@ resource "cloudflare_ruleset" "security_headers" {
       headers {
         name      = "Content-Security-Policy"
         operation = "set"
-        value     = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; object-src 'none'"
+        value     = "default-src 'self'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; object-src 'none'; form-action 'none'; upgrade-insecure-requests"
+      }
+      headers {
+        name      = "Cross-Origin-Opener-Policy"
+        operation = "set"
+        value     = "same-origin"
       }
       headers {
         name      = "Permissions-Policy"
         operation = "set"
-        value     = "camera=(), microphone=(), geolocation=()"
+        value     = "camera=(), microphone=(), geolocation=(), payment=(), usb=()"
       }
       headers {
         name      = "Referrer-Policy"
