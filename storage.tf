@@ -7,6 +7,7 @@ resource "azurerm_storage_account" "static_site" {
 
   # static_website is supported in BlobStorage or StorageV2
   account_kind                    = "StorageV2"
+  https_traffic_only_enabled      = true
   min_tls_version                 = "TLS1_2"
   allow_nested_items_to_be_public = false
 
@@ -34,6 +35,10 @@ resource "azurerm_storage_account" "static_site" {
 
   tags = local.tags
 
+  lifecycle {
+    prevent_destroy = true
+  }
+
   # Ensure the asverify CNAME is created in Cloudflare before Azure attempts to validate the domain
   depends_on = [cloudflare_record.asverify]
 }
@@ -42,4 +47,44 @@ resource "azurerm_storage_container" "tfstate" {
   name                  = "tfstate"
   storage_account_name  = azurerm_storage_account.static_site.name
   container_access_type = "private"
+
+  lifecycle {
+    prevent_destroy = true
+  }
+}
+
+resource "azurerm_storage_management_policy" "static_site_lifecycle" {
+  storage_account_id = azurerm_storage_account.static_site.id
+
+  rule {
+    name    = "expire-old-web-versions"
+    enabled = true
+
+    filters {
+      prefix_match = ["$web/"]
+      blob_types   = ["blockBlob"]
+    }
+
+    actions {
+      version {
+        delete_after_days_since_creation = 30
+      }
+    }
+  }
+
+  rule {
+    name    = "expire-old-tfstate-versions"
+    enabled = true
+
+    filters {
+      prefix_match = ["tfstate/"]
+      blob_types   = ["blockBlob"]
+    }
+
+    actions {
+      version {
+        delete_after_days_since_creation = 90
+      }
+    }
+  }
 }

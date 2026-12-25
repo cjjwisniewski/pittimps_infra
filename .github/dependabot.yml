@@ -8,3 +8,11 @@ updates:
     directory: "/"
     schedule:
       interval: "monthly"
+    ignore:
+      # Major provider upgrades require schema migrations
+      - dependency-name: "cloudflare/cloudflare"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "hashicorp/azurerm"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "hashicorp/azuread"
+        update-types: ["version-update:semver-major"]

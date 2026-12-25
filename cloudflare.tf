@@ -27,9 +27,11 @@ resource "cloudflare_zone_settings_override" "pittimps_settings" {
     automatic_https_rewrites = "on"
     brotli                   = "on"
     email_obfuscation        = "off"
+    min_tls_version          = "1.2"
     rocket_loader            = "off"
     security_level           = "medium"
-    ssl                      = "full"
+    ssl                      = "strict"
+    tls_1_3                  = "on"
   }
 }
 
@@ -197,4 +199,9 @@ resource "cloudflare_record" "dmarc" {
   name    = "_dmarc"
   type    = "TXT"
   content = "v=DMARC1; p=reject; sp=reject; adkim=s; aspf=s;"
+}
+
+# Enable DNSSEC (publish generated DS record at domain registrar to complete chain of trust)
+resource "cloudflare_zone_dnssec" "pittimps" {
+  zone_id = data.cloudflare_zone.pittimps.id
 }

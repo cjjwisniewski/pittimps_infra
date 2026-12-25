@@ -29,8 +29,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: pittimps-infra-terraform
-  cancel-in-progress: false
+  group: pittimps-infra-${{ github.event_name == 'pull_request' && github.head_ref || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   validate:
@@ -39,10 +39,12 @@ jobs:
     if: github.event_name == 'pull_request'
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
 
       - name: Setup Terraform
-        uses: hashicorp/setup-terraform@v3
+        uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd # v3
         with:
           terraform_version: '~1.9.0'
           terraform_wrapper: false
@@ -71,16 +73,18 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
 
       - name: Setup Terraform
-        uses: hashicorp/setup-terraform@v3
+        uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd # v3
         with:
           terraform_version: '~1.9.0'
           terraform_wrapper: false
 
       - name: Azure Login (OIDC)
-        uses: azure/login@v2
+        uses: azure/login@7184910d9eb2b1c5e48f7073824a90609bb9b6d6 # v2
         with:
           client-id: ${{ vars.AZURE_CLIENT_ID || secrets.AZURE_CLIENT_ID }}
           tenant-id: ${{ vars.AZURE_TENANT_ID || secrets.AZURE_TENANT_ID }}
@@ -110,6 +114,7 @@ jobs:
           UNTAINT_ADDRESS: ${{ github.event.inputs.untaint_address }}
         run: |
           set -euo pipefail
+          terraform fmt -check -recursive
           terraform init -input=false
           terraform validate
           if [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ -n "${UNTAINT_ADDRESS:-}" ]; then
@@ -123,18 +128,25 @@ jobs:
           terraform plan -input=false -out=tfplan
 
           DESTROY_COUNT=$(terraform show -json tfplan | jq '[.resource_changes[]? | select(.change.actions | index("delete"))] | length')
+          IS_APPLY=false
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ "${{ github.event.inputs.apply }}" = "true" ]; then
+            IS_APPLY=true
+          fi
+
           if [ "$DESTROY_COUNT" -gt 0 ]; then
-            if [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ "${{ github.event.inputs.allow_destroy }}" = "true" ]; then
+            if [ "$IS_APPLY" = "true" ] && [ "${{ github.event.inputs.allow_destroy }}" = "true" ]; then
               echo "::warning::Plan includes $DESTROY_COUNT resource deletion(s)/replacement(s); proceeding because allow_destroy=true was explicitly requested."
-            else
-              echo "::error::Plan includes $DESTROY_COUNT resource deletion(s)/replacement(s)! Aborting auto-apply to protect stateful resources."
+            elif [ "$IS_APPLY" = "true" ]; then
+              echo "::error::Plan includes $DESTROY_COUNT resource deletion(s)/replacement(s)! Aborting apply to protect stateful resources."
               terraform show tfplan
               exit 1
+            else
+              echo "::warning::Plan includes $DESTROY_COUNT resource deletion(s)/replacement(s). Review before running manual apply with allow_destroy=true."
             fi
           fi
 
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ "${{ github.event.inputs.apply }}" = "true" ]; then
-            echo "Applying safe (non-destructive) plan..."
+          if [ "$IS_APPLY" = "true" ]; then
+            echo "Applying plan..."
             terraform apply -input=false -auto-approve tfplan
           else
             echo "Plan complete (auto-apply disabled on push; use workflow_dispatch with apply=true to apply)."

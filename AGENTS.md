@@ -8,21 +8,24 @@ This repository contains the Terraform configuration for **`pittimps.com`** (`cj
 
 ## 2. Terraform Workflow & Safety Guards
 - **Remote State**: Backend is `azurerm` in resource group `pittimpscom`, storage account `pittimpscom`, container `tfstate`, key `terraform.tfstate`.
-- **No Auto-Apply on Push**: `.github/workflows/deploy.yml` runs `terraform init`, `terraform validate`, and `terraform plan` only on `push` and `pull_request` to `main`.
-- **Manual Apply via `workflow_dispatch`**: Trigger `workflow_dispatch` with `apply=true` (and optional `untaint_address`) to apply changes.
-- **Destructive-Plan Guard**: CI inspects `terraform show -json tfplan` and **aborts if `DESTROY_COUNT > 0`** (any `delete` or replacement action) to protect stateful resources (`pittimpscom` storage account and `tfstate`).
+- **PRs vs Push**: Pull requests run secretless `validate` (`terraform fmt -check -recursive`, `init -backend=false`, `validate`). Pushes to `main` run `terraform fmt -check -recursive`, `init`, `validate`, and `plan` only; auto-apply is disabled.
+- **Manual Apply via `workflow_dispatch`**: Trigger `workflow_dispatch` with `apply=true` (plus optional `allow_destroy=true` and `untaint_address`) to apply changes.
+- **Destructive-Plan Guard**: Plan-only runs emit a warning when `DESTROY_COUNT > 0`. Manual `apply=true` runs abort if `DESTROY_COUNT > 0` unless `allow_destroy=true` is explicitly set.
 - **Local Runs**: Require `CLOUDFLARE_API_TOKEN` in the environment (`export CLOUDFLARE_API_TOKEN="..."`) and Azure auth (`az login`).
 
 ## 3. Infrastructure Coupling & Invariants
-- **Azure Custom Domain Validation**:
-  - `azurerm_storage_account.static_site` (`pittimpscom`, `eastus2`, `StorageV2`, `Standard_LRS`) binds `pittimps.com` (`use_subdomain = true`) and depends on `cloudflare_record.asverify`.
+- **Azure Storage & Custom Domain (`main.tf`, `storage.tf`)**:
+  - `azurerm_resource_group.rg`, `azurerm_storage_account.static_site`, and `azurerm_storage_container.tfstate` all use `lifecycle { prevent_destroy = true }`.
+  - `azurerm_storage_account.static_site` (`pittimpscom`, `eastus2`, `StorageV2`, `Standard_LRS`, `https_traffic_only_enabled = true`, `min_tls_version = "TLS1_2"`, `allow_nested_items_to_be_public = false`, versioning + 30-day soft delete) binds `pittimps.com` (`use_subdomain = true`) and depends on `cloudflare_record.asverify`.
+  - `azurerm_storage_management_policy.static_site_lifecycle` expires old `$web/` versions after 30 days and `tfstate/` versions after 90 days.
   - `cloudflare_record.asverify` (`asverify` -> `asverify.pittimpscom.z20.web.core.windows.net`) **must remain `proxied = false`** so Azure can validate the domain.
-- **Cloudflare Edge & Redirects**:
+- **Cloudflare Edge & Redirects (`cloudflare.tf`)**:
   - `@` and `www` CNAMEs point to `pittimpscom` `primary_web_host` (`proxied = true`).
-  - `cloudflare_ruleset.www_to_root` redirects `www.pittimps.com/*` -> `https://pittimps.com/*` (`301`).
+  - `cloudflare_ruleset.www_to_root` redirects `www.pittimps.com/*` -> `https://pittimps.com/*` (`301`, preserving query strings).
   - `cloudflare_ruleset.cache_rules` caches static HTML and assets respecting origin `Cache-Control`.
-  - Zone SSL is `full` with `always_use_https = "on"`, `automatic_https_rewrites = "on"`, `brotli = "on"`, `email_obfuscation = "off"`, and `rocket_loader = "off"`.
+  - Zone settings enforce `ssl = "strict"`, `min_tls_version = "1.2"`, `tls_1_3 = "on"`, `always_use_https = "on"`, `automatic_https_rewrites = "on"`, `brotli = "on"`, `email_obfuscation = "off"`, and `rocket_loader = "off"`.
+  - `cloudflare_zone_dnssec.pittimps` enables DNSSEC (DS record must be added at the domain registrar).
   - `cloudflare_ruleset.security_headers` sets strict CSP (`style-src 'self'; font-src 'self'`), COOP, HSTS, `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Referrer-Policy`, and `Permissions-Policy` on `pittimps.com`.
 - **GitHub Actions OIDC (`github.tf`)**:
-  - `pittimps-github-deploy` Azure AD App/SP has a federated identity credential scoped strictly to `repo:cjjwisniewski/pittimps.com:ref:refs/heads/main` with `Storage Blob Data Contributor` scoped strictly to the `$web` container.
-  - Both `azuread_application` and `azuread_service_principal` use `lifecycle { ignore_changes = [owners] }` to prevent drift when Terraform runs under a CI Service Principal.
+  - `pittimps-github-deploy` Azure AD App/SP has a federated identity credential scoped strictly to `repo:cjjwisniewski/pittimps.com:ref:refs/heads/main` with `Storage Blob Data Contributor` scoped strictly to the `$web` container (note: verify live apply state after RBAC replacement).
+  - `azuread_application` uses `lifecycle { ignore_changes = [owners] }`, and `azuread_service_principal` uses `lifecycle { ignore_changes = [owners, app_role_assignment_required] }` to prevent drift and CI permission failures.
