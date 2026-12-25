@@ -24,8 +24,8 @@ This repository contains the Terraform configuration for **`pittimps.com`** (`cj
   - `cloudflare_ruleset.www_to_root` redirects `www.pittimps.com/*` -> `https://pittimps.com/*` (`301`, preserving query strings).
   - `cloudflare_ruleset.cache_rules` caches static HTML and assets respecting origin `Cache-Control`.
   - Zone settings enforce `ssl = "strict"`, `min_tls_version = "1.2"`, `tls_1_3 = "on"`, `always_use_https = "on"`, `automatic_https_rewrites = "on"`, `brotli = "on"`, `email_obfuscation = "off"`, and `rocket_loader = "off"`.
-  - `cloudflare_zone_dnssec.pittimps` enables DNSSEC (DS record must be added at the domain registrar).
+  - `cloudflare_zone_dnssec.pittimps` enables DNSSEC (Cloudflare is the registrar and publishes the DS record automatically).
   - `cloudflare_ruleset.security_headers` sets strict CSP (`style-src 'self'; font-src 'self'`), COOP, HSTS, `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Referrer-Policy`, and `Permissions-Policy` on `pittimps.com`.
 - **GitHub Actions OIDC (`github.tf`)**:
-  - `pittimps-github-deploy` Azure AD App/SP has a federated identity credential scoped strictly to `repo:cjjwisniewski/pittimps.com:ref:refs/heads/main` with `Storage Blob Data Contributor` scoped strictly to the `$web` container (note: verify live apply state after RBAC replacement).
+  - `pittimps-github-deploy` Azure AD App/SP has a federated identity credential scoped strictly to `repo:cjjwisniewski/pittimps.com:ref:refs/heads/main` with `Storage Blob Data Contributor` scoped strictly to the `$web` container (applied live in run `51835002619`).
   - `azuread_application` uses `lifecycle { ignore_changes = [owners] }`, and `azuread_service_principal` uses `lifecycle { ignore_changes = [owners, app_role_assignment_required] }` to prevent drift and CI permission failures.
